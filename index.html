@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YouTube RSS Reader</title>
+<style>
+  :root {
+    --bg: #0f0f0f; --surface: #1a1a1a; --surface2: #222; --surface3: #2a2a2a;
+    --border: rgba(255,255,255,0.08); --border2: rgba(255,255,255,0.18);
+    --text: #efefef; --muted: #888; --hint: #444;
+    --accent: #e03c3c; --blue: #4a9eff; --green: #3cb87a; --amber: #f5a623;
+    --radius: 10px; --radius-sm: 6px;
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font); min-height: 100vh; }
+  .container { max-width: 800px; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+
+  /* Header */
+  .app-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem; }
+  .app-left { display: flex; align-items: center; gap: 12px; }
+  .logo { width: 36px; height: 36px; background: var(--accent); border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .logo svg { width: 18px; height: 18px; fill: white; }
+  .app-title { font-size: 17px; font-weight: 700; letter-spacing: -0.3px; }
+  .app-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .header-btn { font-size: 12px; padding: 6px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--muted); cursor: pointer; font-family: var(--font); transition: all 0.15s; }
+  .header-btn:hover { border-color: var(--border2); color: var(--text); }
+
+  /* Panels */
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 1rem; overflow: hidden; }
+  .panel-header { display: flex; align-items: center; justify-content: space-between; padding: 0.9rem 1.1rem; cursor: pointer; }
+  .panel-title { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; }
+  .panel-chevron { color: var(--hint); transition: transform 0.2s; font-size: 14px; }
+  .panel.collapsed .panel-chevron { transform: rotate(-90deg); }
+  .panel-body { padding: 0 1.1rem 1.1rem; border-top: 1px solid var(--border); }
+  .panel.collapsed .panel-body { display: none; }
+
+  /* Fields */
+  .field { margin-top: 0.8rem; }
+  .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .field input { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 11px; color: var(--text); font-size: 13px; font-family: var(--font); outline: none; transition: border-color 0.15s; }
+  .field input:focus { border-color: var(--border2); }
+  .field input::placeholder { color: var(--hint); }
+  .field input.full { width: 100%; }
+  .hint-text { font-size: 11px; color: var(--hint); margin-top: 3px; }
+  .btn-row { display: flex; gap: 7px; margin-top: 0.8rem; flex-wrap: wrap; align-items: center; }
+
+  button { padding: 7px 14px; border-radius: var(--radius-sm); font-size: 12px; font-weight: 500; cursor: pointer; border: none; font-family: var(--font); transition: opacity 0.15s, transform 0.1s; }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); color: white; }
+  .btn-primary:hover:not(:disabled) { opacity: 0.85; }
+  .btn-green { background: rgba(60,184,122,0.15); color: var(--green); border: 1px solid rgba(60,184,122,0.3); }
+  .btn-green:hover:not(:disabled) { background: rgba(60,184,122,0.25); }
+  .btn-ghost { background: transparent; color: var(--text); border: 1px solid var(--border2); }
+  .btn-ghost:hover:not(:disabled) { background: var(--surface2); }
+  .btn-amber { background: rgba(245,166,35,0.12); color: var(--amber); border: 1px solid rgba(245,166,35,0.25); }
+  .btn-amber:hover:not(:disabled) { background: rgba(245,166,35,0.22); }
+  .btn-save { background: rgba(60,184,122,0.12); color: var(--green); border: 1px solid rgba(60,184,122,0.25); display: none; }
+  .btn-save:hover:not(:disabled) { background: rgba(60,184,122,0.22); }
+
+  .divider { border: none; border-top: 1px solid var(--border); margin: 0.9rem 0; }
+  .quick-title { font-size: 11px; color: var(--hint); margin-bottom: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 3px 8px 3px 9px; border-radius: 20px; background: var(--surface2); border: 1px solid var(--border); color: var(--muted); cursor: pointer; transition: all 0.15s; }
+  .chip:hover { border-color: var(--border2); color: var(--text); }
+  .chip-remove { width: 13px; height: 13px; border-radius: 50%; background: transparent; border: none; color: var(--hint); font-size: 10px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; font-family: var(--font); transition: all 0.15s; }
+  .chip-remove:hover { background: rgba(224,60,60,0.2); color: #e07878; transform: none; }
+  .chip-empty { font-size: 11px; color: var(--hint); font-style: italic; }
+
+  /* Feed toolbar */
+  .feed-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; flex-wrap: wrap; gap: 8px; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { padding: 6px 13px; border-radius: 20px; font-size: 12px; font-weight: 500; cursor: pointer; border: 1px solid var(--border); background: transparent; color: var(--muted); transition: all 0.15s; font-family: var(--font); }
+  .tab:hover { color: var(--text); border-color: var(--border2); }
+  .tab.active { background: var(--accent); color: white; border-color: var(--accent); }
+  .tab-badge { display: inline-block; background: rgba(255,255,255,0.2); border-radius: 10px; padding: 0 5px; font-size: 10px; margin-left: 4px; }
+  .bulk-actions { display: flex; gap: 6px; align-items: center; }
+  .sort-select { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 5px 10px; color: var(--muted); font-size: 12px; font-family: var(--font); outline: none; cursor: pointer; }
+
+  /* Video cards */
+  .ep-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 0.5rem; overflow: hidden; transition: border-color 0.15s, opacity 0.2s; }
+  .ep-card:hover { border-color: var(--border2); }
+  .ep-card.seen { opacity: 0.45; }
+  .ep-card.seen:hover { opacity: 0.7; }
+  .ep-row { display: flex; align-items: stretch; }
+  .seen-toggle { display: flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; cursor: pointer; border-right: 1px solid var(--border); transition: background 0.15s; flex-shrink: 0; }
+  .seen-toggle:hover { background: var(--surface2); }
+  .seen-check { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border2); display: flex; align-items: center; justify-content: center; transition: all 0.15s; }
+  .ep-card.seen .seen-check { background: var(--green); border-color: var(--green); }
+  .seen-check svg { width: 11px; height: 11px; fill: white; display: none; }
+  .ep-card.seen .seen-check svg { display: block; }
+  .ep-thumb-wrap { width: 124px; min-width: 124px; height: 76px; flex-shrink: 0; overflow: hidden; }
+  .ep-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ep-thumb-ph { width: 100%; height: 100%; background: var(--surface2); display: flex; align-items: center; justify-content: center; }
+  .ep-thumb-ph svg { width: 20px; height: 20px; fill: var(--hint); }
+  .ep-info { flex: 1; padding: 9px 12px; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+  .ep-channel { font-size: 10px; color: var(--blue); font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; }
+  .ep-title { font-size: 13px; font-weight: 500; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+  .ep-title:hover { color: var(--blue); }
+  .ep-meta-row { display: flex; align-items: center; gap: 10px; }
+  .ep-date { font-size: 11px; color: var(--muted); }
+  .ep-views { font-size: 11px; color: var(--amber); }
+  .ep-expand { display: flex; align-items: center; padding: 0 10px; color: var(--hint); flex-shrink: 0; cursor: pointer; transition: transform 0.2s; }
+  .ep-card.expanded .ep-expand { transform: rotate(180deg); }
+
+  .ep-body { display: none; border-top: 1px solid var(--border); padding: 11px 13px 10px 57px; }
+  .ep-card.expanded .ep-body { display: block; }
+  .desc-label { font-size: 10px; font-weight: 600; color: var(--hint); text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 6px; }
+  .desc-text { font-size: 12.5px; color: var(--muted); line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
+  .desc-text.short { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+  .desc-toggle { font-size: 12px; color: var(--blue); cursor: pointer; background: none; border: none; padding: 5px 0 0; font-family: var(--font); display: block; }
+  .yt-link { font-size: 12px; color: var(--blue); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; }
+  .yt-link:hover { text-decoration: underline; }
+  .yt-link svg { width: 13px; height: 13px; fill: var(--blue); }
+
+  .new-badge { display: inline-block; font-size: 9px; background: rgba(60,184,122,0.15); color: var(--green); border-radius: 3px; padding: 1px 5px; margin-left: 5px; vertical-align: middle; font-weight: 600; }
+
+  /* States */
+  .state-box { text-align: center; padding: 3rem 1rem; color: var(--muted); font-size: 13px; line-height: 2; }
+  .state-box svg { width: 36px; height: 36px; fill: var(--hint); display: block; margin: 0 auto 12px; }
+  .error-box { background: rgba(224,60,60,0.08); border: 1px solid rgba(224,60,60,0.25); border-radius: var(--radius-sm); padding: 9px 13px; font-size: 13px; color: #e07878; margin-bottom: 1rem; }
+  .info-box { background: rgba(74,158,255,0.06); border: 1px solid rgba(74,158,255,0.16); border-radius: var(--radius-sm); padding: 8px 13px; font-size: 12px; color: #7ab8ff; margin-bottom: 0.75rem; }
+  .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: middle; margin-right: 5px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .progress-bar { height: 3px; background: var(--surface2); border-radius: 2px; margin-bottom: 1rem; overflow: hidden; }
+  .progress-fill { height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.3s; }
+  .empty-state { text-align: center; padding: 2rem; color: var(--muted); font-size: 13px; }
+
+  /* Download */
+  .server-status { display:inline-flex; align-items:center; gap:6px; font-size:11px; padding:4px 10px; border-radius:20px; border:1px solid var(--border); color:var(--hint); }
+  .server-status.online { color:var(--green); border-color:rgba(60,184,122,0.3); background:rgba(60,184,122,0.08); }
+  .server-status.offline { color:#e07878; border-color:rgba(224,60,60,0.3); background:rgba(224,60,60,0.06); }
+  .server-dot { width:6px; height:6px; border-radius:50%; background:currentColor; }
+  .dl-row { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  .btn-dl { font-size:11px; padding:4px 10px; border-radius:var(--radius-sm); cursor:pointer; font-family:var(--font); border:1px solid; transition:all 0.15s; }
+  .btn-dl-video { background:rgba(74,158,255,0.1); color:var(--blue); border-color:rgba(74,158,255,0.3); }
+  .btn-dl-video:hover:not(:disabled) { background:rgba(74,158,255,0.2); }
+  .btn-dl-mp3 { background:rgba(245,166,35,0.1); color:var(--amber); border-color:rgba(245,166,35,0.3); }
+  .btn-dl-mp3:hover:not(:disabled) { background:rgba(245,166,35,0.2); }
+  .btn-dl:disabled { opacity:0.5; cursor:not-allowed; }
+  .dl-status { font-size:11px; margin-top:4px; padding:3px 8px; border-radius:4px; display:none; }
+  .dl-status.downloading { color:#7ab8ff; background:rgba(74,158,255,0.08); display:block; }
+  .dl-status.done { color:var(--green); background:rgba(60,184,122,0.08); display:block; }
+  .dl-status.error { color:#e07878; background:rgba(224,60,60,0.08); display:block; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <div class="app-header">
+    <div class="app-left">
+      <div class="logo">
+        <svg viewBox="0 0 24 24"><path d="M23.5 6.19a3.02 3.02 0 00-2.12-2.12C19.54 3.5 12 3.5 12 3.5s-7.54 0-9.38.57A3.02 3.02 0 00.5 6.19C0 8.04 0 12 0 12s0 3.96.5 5.81a3.02 3.02 0 002.12 2.12C4.46 20.5 12 20.5 12 20.5s7.54 0 9.38-.57a3.02 3.02 0 002.12-2.12C24 15.96 24 12 24 12s0-3.96-.5-5.81zM9.75 15.5v-7l6.5 3.5-6.5 3.5z"/></svg>
+      </div>
+      <div>
+        <div class="app-title">YouTube RSS Reader</div>
+        <div class="app-sub">Flux RSS · Suivi de visionnage local</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+    <span class="server-status" id="serverStatus"><span class="server-dot"></span> Serveur…</span>
+    <button class="header-btn" onclick="togglePanel('settingsPanel')">⚙ Paramètres</button>
+  </div>
+  </div>
+
+  <!-- Settings panel (collapsible) -->
+  <div class="panel collapsed" id="settingsPanel">
+    <div class="panel-header" onclick="togglePanel('settingsPanel')">
+      <span class="panel-title">Paramètres & Raccourcis</span>
+      <span class="panel-chevron">▾</span>
+    </div>
+    <div class="panel-body">
+      <div class="field">
+        <label>Ajouter une chaîne par Channel ID</label>
+        <input type="text" id="channelId" class="full" placeholder="ex: UCzQUP1qoWDoEbmsQxvdjxgQ" />
+        <div class="hint-text">💡 Demande à Claude le Channel ID d'une chaîne.</div>
+      </div>
+      <div class="field">
+        <label>Vidéos par chaîne à charger</label>
+        <input type="number" id="maxVideos" value="10" min="1" max="20" style="width:80px" />
+      </div>
+      <div class="btn-row">
+        <button class="btn-ghost" onclick="previewChannel()">👁 Aperçu</button>
+        <button class="btn-save" id="saveBtn" onclick="saveShortcut()">＋ Ajouter aux raccourcis</button>
+      </div>
+      <hr class="divider">
+      <div class="quick-title">Mes chaînes favorites</div>
+      <div class="chips" id="chipsContainer"></div>
+    </div>
+  </div>
+
+  <!-- Load all button -->
+  <div style="display:flex; gap:8px; margin-bottom:1rem; align-items:center;">
+    <button class="btn-primary" id="loadAllBtn" onclick="loadAllChannels()" style="font-size:13px; padding:9px 18px;">▶ Charger toutes mes chaînes</button>
+    <button class="btn-ghost" onclick="clearFeed()" style="font-size:13px;">✕ Vider</button>
+  </div>
+
+  <div id="infoBox" style="display:none" class="info-box"></div>
+  <div id="progressWrap" style="display:none">
+    <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+  </div>
+  <div id="error" style="display:none" class="error-box"></div>
+
+  <!-- Feed toolbar -->
+  <div class="feed-toolbar" id="feedToolbar" style="display:none">
+    <div class="tabs">
+      <button class="tab active" id="tabAll" onclick="setTab('all')">Tout <span class="tab-badge" id="badgeAll">0</span></button>
+      <button class="tab" id="tabUnwatched" onclick="setTab('unwatched')">À visionner <span class="tab-badge" id="badgeUnwatched">0</span></button>
+      <button class="tab" id="tabWatched" onclick="setTab('watched')">Vus <span class="tab-badge" id="badgeWatched">0</span></button>
+    </div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+      <select class="sort-select" id="sortSelect" onchange="renderFeed()">
+        <option value="date">Date ↓</option>
+        <option value="channel">Par chaîne</option>
+      </select>
+      <button class="btn-green" onclick="markAllSeen()" title="Tout marquer comme vu">✓ Tout vu</button>
+      <button class="btn-amber" onclick="markAllUnseen()" title="Tout marquer comme non vu">↺ Tout non vu</button>
+    </div>
+  </div>
+
+  <div id="feedContainer"></div>
+
+</div>
+
+<script>
+// ── Constants ──────────────────────────────────────────────────────────────
+var SHORTCUTS_VERSION = 3;
+var DEFAULT_SHORTCUTS = [
+  { id: 'UCzQUP1qoWDoEbmsQxvdjxgQ', name: '🎙 PowerfulJRE' },
+  { id: 'UCWtD8JN9hkxL5TJL_ktaNZA', name: '📐 Grand Angle' },
+  { id: 'UCkNZ-QtRIj0VepSoliDl_Bw', name: '🌐 Grand Angle Nova' },
+  { id: 'UCT5FYQ_io06t7aY8rShgzvA', name: '₿ Grand Angle Bitcoin' }
+];
+var PROXIES = [
+  { name:'corsproxy.io', build: function(u){ return 'https://corsproxy.io/?'+encodeURIComponent(u); }, extract: function(r){ return r.text(); } },
+  { name:'allorigins',   build: function(u){ return 'https://api.allorigins.win/get?url='+encodeURIComponent(u); }, extract: function(r){ return r.json().then(function(d){ return d.contents; }); } },
+  { name:'codetabs',     build: function(u){ return 'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(u); }, extract: function(r){ return r.text(); } }
+];
+
+// ── State ──────────────────────────────────────────────────────────────────
+var allVideos = [];       // [{videoId, title, channelName, channelId, date, desc, thumb, views}]
+var serverOnline = false;
+var SERVER = 'http://localhost:5001';
+var currentTab = 'all';
+var previewChannelId = '';
+var previewChannelName = '';
+
+// ── LocalStorage helpers ───────────────────────────────────────────────────
+function loadShortcuts() {
+  try {
+    var saved = localStorage.getItem('yt_rss_shortcuts');
+    var ver = parseInt(localStorage.getItem('yt_rss_version') || '0');
+    var list = saved ? JSON.parse(saved) : JSON.parse(JSON.stringify(DEFAULT_SHORTCUTS));
+    if (ver < SHORTCUTS_VERSION) {
+      var ids = list.map(function(s){ return s.id; });
+      DEFAULT_SHORTCUTS.forEach(function(d){ if (ids.indexOf(d.id) === -1) list.unshift(d); });
+      saveShortcutsRaw(list);
+    }
+    return list;
+  } catch(e) { return JSON.parse(JSON.stringify(DEFAULT_SHORTCUTS)); }
+}
+function saveShortcutsRaw(list) {
+  localStorage.setItem('yt_rss_shortcuts', JSON.stringify(list));
+  localStorage.setItem('yt_rss_version', String(SHORTCUTS_VERSION));
+}
+function saveShortcuts(list) { try { saveShortcutsRaw(list); } catch(e) {} }
+
+function getSeenIds() {
+  try { return JSON.parse(localStorage.getItem('yt_seen_ids') || '{}'); } catch(e) { return {}; }
+}
+function setSeenIds(obj) {
+  try { localStorage.setItem('yt_seen_ids', JSON.stringify(obj)); } catch(e) {}
+}
+function isSeen(videoId) { return !!getSeenIds()[videoId]; }
+function toggleSeen(videoId) {
+  var obj = getSeenIds();
+  if (obj[videoId]) delete obj[videoId]; else obj[videoId] = 1;
+  setSeenIds(obj);
+}
+function markAll(seen) {
+  var obj = getSeenIds();
+  allVideos.forEach(function(v){ if (seen) obj[v.videoId] = 1; else delete obj[v.videoId]; });
+  setSeenIds(obj);
+  renderFeed();
+  updateBadges();
+}
+
+// ── Shortcuts UI ───────────────────────────────────────────────────────────
+function renderChips() {
+  var c = document.getElementById('chipsContainer');
+  var list = loadShortcuts();
+  c.innerHTML = '';
+  if (!list.length) { c.innerHTML = '<span class="chip-empty">Aucun raccourci</span>'; return; }
+  list.forEach(function(s, i) {
+    var chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.innerHTML = '<span>' + esc(s.name) + '</span><button class="chip-remove" title="Supprimer" onclick="removeShortcut(' + i + ');event.stopPropagation()">✕</button>';
+    chip.addEventListener('click', function() { loadSinglePreview(s.id, s.name); });
+    c.appendChild(chip);
+  });
+}
+function removeShortcut(i) {
+  var list = loadShortcuts(); list.splice(i, 1); saveShortcuts(list); renderChips();
+}
+function saveShortcut() {
+  if (!previewChannelId) return;
+  var list = loadShortcuts();
+  if (list.some(function(s){ return s.id === previewChannelId; })) { showInfo('Déjà dans les raccourcis.'); return; }
+  list.push({ id: previewChannelId, name: '📺 ' + previewChannelName });
+  saveShortcuts(list); renderChips();
+  var btn = document.getElementById('saveBtn');
+  btn.textContent = '✓ Ajouté !';
+  btn.style.display = 'inline-flex';
+  setTimeout(function(){ btn.textContent = '＋ Ajouter aux raccourcis'; }, 2000);
+}
+
+// ── Panel toggle ───────────────────────────────────────────────────────────
+function togglePanel(id) {
+  document.getElementById(id).classList.toggle('collapsed');
+}
+
+// ── Proxy fetch ────────────────────────────────────────────────────────────
+async function fetchWithFallback(url) {
+  var lastErr = '';
+  for (var i = 0; i < PROXIES.length; i++) {
+    var p = PROXIES[i];
+    try {
+      var res = await fetch(p.build(url), { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var content = await p.extract(res);
+      if (!content || content.length < 50) throw new Error('Réponse vide');
+      return content;
+    } catch(e) { lastErr = p.name + ': ' + e.message; }
+  }
+  throw new Error('Tous les proxies ont échoué — ' + lastErr);
+}
+
+// ── Parse RSS ──────────────────────────────────────────────────────────────
+function parseRSS(content, channelName, channelId, maxVideos) {
+  var parser = new DOMParser();
+  var xml = parser.parseFromString(content, 'application/xml');
+  if (xml.querySelector('parsererror')) throw new Error('XML invalide pour ' + channelName);
+  var title = xml.querySelector('feed > title');
+  var name = (title ? title.textContent : null) || channelName;
+  var entries = Array.from(xml.querySelectorAll('entry')).slice(0, maxVideos);
+  return entries.map(function(e) {
+    var vid = e.querySelector('videoId') ? e.querySelector('videoId').textContent : '';
+    var pub = e.querySelector('published') ? e.querySelector('published').textContent : '';
+    var statsEl = e.querySelector('statistics');
+    var views = statsEl ? parseInt(statsEl.getAttribute('views') || '0') : 0;
+    var thumbEl = e.querySelector('thumbnail');
+    var thumb = thumbEl ? thumbEl.getAttribute('url') : '';
+    if (!thumb && vid) thumb = 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg';
+    var descEl = e.querySelector('description');
+    return {
+      videoId: vid,
+      title: e.querySelector('title') ? e.querySelector('title').textContent : '(sans titre)',
+      channelName: name,
+      channelId: channelId,
+      date: pub ? new Date(pub) : new Date(0),
+      desc: descEl ? descEl.textContent.trim() : '',
+      thumb: thumb,
+      views: views
+    };
+  });
+}
+
+// ── Load all channels ──────────────────────────────────────────────────────
+async function loadAllChannels() {
+  var shortcuts = loadShortcuts();
+  if (!shortcuts.length) { showError('Aucune chaîne dans tes raccourcis. Ajoute-en via les paramètres.'); return; }
+  var maxVideos = parseInt(document.getElementById('maxVideos').value) || 10;
+
+  allVideos = [];
+  showError('');
+  document.getElementById('feedContainer').innerHTML = '';
+  document.getElementById('feedToolbar').style.display = 'none';
+  document.getElementById('loadAllBtn').disabled = true;
+
+  var progress = document.getElementById('progressWrap');
+  var fill = document.getElementById('progressFill');
+  progress.style.display = 'block';
+  fill.style.width = '0%';
+
+  var total = shortcuts.length;
+  var done = 0;
+  var errors = [];
+
+  for (var i = 0; i < shortcuts.length; i++) {
+    var s = shortcuts[i];
+    showInfo('Chargement ' + (i+1) + '/' + total + ' — ' + s.name + '…');
+    try {
+      var url = 'https://www.youtube.com/feeds/videos.xml?channel_id=' + s.id;
+      var content = await fetchWithFallback(url);
+      var videos = parseRSS(content, s.name, s.id, maxVideos);
+      allVideos = allVideos.concat(videos);
+    } catch(e) {
+      errors.push(s.name + ' : ' + e.message);
+    }
+    done++;
+    fill.style.width = Math.round(done / total * 100) + '%';
+  }
+
+  showInfo('');
+  progress.style.display = 'none';
+  document.getElementById('loadAllBtn').disabled = false;
+
+  if (errors.length) showError('⚠ Erreurs sur : ' + errors.join(' · '));
+
+  if (!allVideos.length) { showError('Aucune vidéo chargée.'); return; }
+
+  // Remove duplicates (same videoId)
+  var seen = {};
+  allVideos = allVideos.filter(function(v) {
+    if (!v.videoId || seen[v.videoId]) return false;
+    seen[v.videoId] = true; return true;
+  });
+
+  document.getElementById('feedToolbar').style.display = 'flex';
+  currentTab = 'all';
+  updateBadges();
+  renderFeed();
+}
+
+// ── Preview a single channel ───────────────────────────────────────────────
+async function previewChannel() {
+  var id = document.getElementById('channelId').value.trim();
+  if (!id) return;
+  showInfo('Chargement de la chaîne…');
+  previewChannelId = ''; previewChannelName = '';
+  document.getElementById('saveBtn').style.display = 'none';
+  try {
+    var url = 'https://www.youtube.com/feeds/videos.xml?channel_id=' + id;
+    var content = await fetchWithFallback(url);
+    var parser = new DOMParser();
+    var xml = parser.parseFromString(content, 'application/xml');
+    var t = xml.querySelector('feed > title');
+    previewChannelId = id;
+    previewChannelName = t ? t.textContent : id;
+    showInfo('✓ Chaîne trouvée : ' + previewChannelName);
+    var btn = document.getElementById('saveBtn');
+    var list = loadShortcuts();
+    if (!list.some(function(s){ return s.id === id; })) {
+      btn.textContent = '＋ Ajouter aux raccourcis';
+      btn.style.display = 'inline-flex';
+    } else {
+      showInfo('✓ Chaîne trouvée : ' + previewChannelName + ' (déjà dans les raccourcis)');
+    }
+  } catch(e) { showError('Erreur : ' + e.message); showInfo(''); }
+}
+
+async function loadSinglePreview(id, name) {
+  document.getElementById('channelId').value = id;
+  await previewChannel();
+}
+
+// ── Tab & render ───────────────────────────────────────────────────────────
+function setTab(tab) {
+  currentTab = tab;
+  ['all','unwatched','watched'].forEach(function(t) {
+    document.getElementById('tab' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('active', t === tab);
+  });
+  renderFeed();
+}
+
+function updateBadges() {
+  var seenIds = getSeenIds();
+  var total = allVideos.length;
+  var watched = allVideos.filter(function(v){ return seenIds[v.videoId]; }).length;
+  document.getElementById('badgeAll').textContent = total;
+  document.getElementById('badgeUnwatched').textContent = total - watched;
+  document.getElementById('badgeWatched').textContent = watched;
+}
+
+function renderFeed() {
+  var seenIds = getSeenIds();
+  var sort = document.getElementById('sortSelect').value;
+  var now = new Date();
+
+  var filtered = allVideos.filter(function(v) {
+    if (currentTab === 'unwatched') return !seenIds[v.videoId];
+    if (currentTab === 'watched') return !!seenIds[v.videoId];
+    return true;
+  });
+
+  if (sort === 'date') {
+    filtered.sort(function(a, b){ return b.date - a.date; });
+  } else {
+    filtered.sort(function(a, b){
+      if (a.channelName < b.channelName) return -1;
+      if (a.channelName > b.channelName) return 1;
+      return b.date - a.date;
+    });
+  }
+
+  var container = document.getElementById('feedContainer');
+  if (!filtered.length) {
+    container.innerHTML = '<div class="empty-state">' +
+      (currentTab === 'unwatched' ? '🎉 Tout est visionné !' : 'Aucune vidéo dans cette vue.') +
+      '</div>';
+    return;
+  }
+
+  var html = '';
+  var lastChannel = '';
+
+  filtered.forEach(function(v, i) {
+    var seen = !!seenIds[v.videoId];
+    var dateStr = v.date.getTime() ? v.date.toLocaleDateString('fr-FR', {day:'numeric', month:'short', year:'numeric'}) : '';
+    var isNew = v.date.getTime() && (now - v.date) / 86400000 <= 5;
+    var viewsStr = formatViews(v.views);
+    var hasDesc = v.desc.length > 0;
+
+    // Channel separator (sort by channel only)
+    var sep = '';
+    if (sort === 'channel' && v.channelName !== lastChannel) {
+      lastChannel = v.channelName;
+      sep = '<div style="font-size:12px;font-weight:600;color:var(--muted);padding:0.6rem 0 0.3rem;border-top:' +
+            (i > 0 ? '1px solid var(--border)' : 'none') + ';margin-top:' + (i > 0 ? '0.5rem' : '0') + '">' +
+            esc(v.channelName) + '</div>';
+    }
+
+    html += sep +
+      '<div class="ep-card' + (seen ? ' seen' : '') + '" id="card-' + esc(v.videoId) + '">' +
+        '<div class="ep-row">' +
+          '<div class="seen-toggle" onclick="handleToggleSeen(\'' + esc(v.videoId) + '\')" title="' + (seen ? 'Marquer non vu' : 'Marquer comme vu') + '">' +
+            '<div class="seen-check"><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></div>' +
+          '</div>' +
+          '<div class="ep-thumb-wrap">' +
+            (v.thumb
+              ? '<img class="ep-thumb" src="' + esc(v.thumb) + '" alt="" loading="lazy">'
+              : '<div class="ep-thumb-ph"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg></div>') +
+          '</div>' +
+          '<div class="ep-info">' +
+            '<div class="ep-channel">' + esc(v.channelName) + '</div>' +
+            '<div class="ep-title" onclick="toggleExpand(\'' + esc(v.videoId) + '\')">' +
+              esc(v.title) + (isNew ? '<span class="new-badge">Nouveau</span>' : '') +
+            '</div>' +
+            '<div class="ep-meta-row">' +
+              (dateStr ? '<span class="ep-date">' + dateStr + '</span>' : '') +
+              (viewsStr ? '<span class="ep-views">👁 ' + viewsStr + '</span>' : '') +
+            '</div>' +
+          '</div>' +
+          '<div class="ep-expand" onclick="toggleExpand(\'' + esc(v.videoId) + '\')">' +
+            '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>' +
+          '</div>' +
+        '</div>' +
+        '<div class="ep-body">' +
+          '<div class="desc-label">Description</div>' +
+          (hasDesc
+            ? '<div class="desc-text short" id="dt-' + esc(v.videoId) + '">' + esc(v.desc) + '</div>' +
+              '<button class="desc-toggle" onclick="toggleDesc(\'' + esc(v.videoId) + '\',this)">Voir plus ▾</button>'
+            : '<div class="desc-text" style="color:var(--hint);font-style:italic">Aucune description.</div>') +
+          (v.videoId
+            ? '<a class="yt-link" href="https://www.youtube.com/watch?v=' + esc(v.videoId) + '" target="_blank">' +
+              '<svg viewBox="0 0 24 24"><path d="M23.5 6.19a3.02 3.02 0 00-2.12-2.12C19.54 3.5 12 3.5 12 3.5s-7.54 0-9.38.57A3.02 3.02 0 00.5 6.19C0 8.04 0 12 0 12s0 3.96.5 5.81a3.02 3.02 0 002.12 2.12C4.46 20.5 12 20.5 12 20.5s7.54 0 9.38-.57a3.02 3.02 0 002.12-2.12C24 15.96 24 12 24 12s0-3.96-.5-5.81zM9.75 15.5v-7l6.5 3.5-6.5 3.5z"/></svg>' +
+              ' Voir sur YouTube</a>'
+            : '') +
+          (v.videoId && serverOnline
+            ? '<div class="dl-row">' +
+              '<button class="btn-dl btn-dl-video" onclick="startDownload(event,\'' + esc(v.videoId) + '\',\'video\')">⬇ Vidéo MP4</button>' +
+              '<button class="btn-dl btn-dl-mp3"  onclick="startDownload(event,\'' + esc(v.videoId) + '\',\'mp3\')">🎵 Audio MP3</button>' +
+              '</div>' +
+              '<div class="dl-status" id="dls-' + esc(v.videoId) + '"></div>'
+            : '') +
+        '</div>' +
+      '</div>';
+  });
+
+  container.innerHTML = html;
+}
+
+// ── Actions ────────────────────────────────────────────────────────────────
+function handleToggleSeen(videoId) {
+  toggleSeen(videoId);
+  var card = document.getElementById('card-' + videoId);
+  if (card) {
+    var nowSeen = isSeen(videoId);
+    card.classList.toggle('seen', nowSeen);
+  }
+  updateBadges();
+  // If in filtered view, re-render after a short delay so user sees the toggle
+  if (currentTab !== 'all') {
+    setTimeout(function(){ renderFeed(); updateBadges(); }, 350);
+  }
+}
+
+function markAllSeen()   { markAll(true); }
+function markAllUnseen() { markAll(false); }
+
+function toggleExpand(videoId) {
+  var card = document.getElementById('card-' + videoId);
+  if (!card) return;
+  var isExp = card.classList.contains('expanded');
+  document.querySelectorAll('.ep-card.expanded').forEach(function(c){ c.classList.remove('expanded'); });
+  if (!isExp) card.classList.add('expanded');
+}
+
+function toggleDesc(videoId, btn) {
+  var el = document.getElementById('dt-' + videoId);
+  if (!el) return;
+  if (el.classList.contains('short')) { el.classList.remove('short'); btn.textContent = 'Voir moins ▴'; }
+  else { el.classList.add('short'); btn.textContent = 'Voir plus ▾'; }
+}
+
+function clearFeed() {
+  allVideos = [];
+  showError(''); showInfo('');
+  document.getElementById('feedContainer').innerHTML = '';
+  document.getElementById('feedToolbar').style.display = 'none';
+  document.getElementById('progressWrap').style.display = 'none';
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function formatViews(n) {
+  if (!n || isNaN(n)) return '';
+  if (n >= 1000000) return (n/1000000).toFixed(1).replace('.0','') + ' M vues';
+  if (n >= 1000) return Math.round(n/1000) + ' K vues';
+  return n + ' vues';
+}
+function showError(msg) { var e = document.getElementById('error'); e.style.display = msg ? 'block' : 'none'; e.innerHTML = msg; }
+function showInfo(msg) { var e = document.getElementById('infoBox'); e.style.display = msg ? 'block' : 'none'; e.textContent = msg; }
+function esc(str) { return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+
+// ── Server ping ────────────────────────────────────────────────────────────
+function checkServer() {
+  var el = document.getElementById('serverStatus');
+  fetch(SERVER + '/ping', { signal: AbortSignal.timeout(2000) })
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      serverOnline = true;
+      el.className = 'server-status online';
+      el.innerHTML = '<span class="server-dot"></span> Serveur actif';
+    })
+    .catch(function() {
+      serverOnline = false;
+      el.className = 'server-status offline';
+      el.innerHTML = '<span class="server-dot"></span> Serveur hors ligne';
+    });
+}
+
+// ── Download ───────────────────────────────────────────────────────────────
+function startDownload(evt, videoId, fmt) {
+  evt.stopPropagation();
+  if (!serverOnline) { alert('Le serveur Flask n\'est pas démarré.\nLance : python server.py'); return; }
+  var url = 'https://www.youtube.com/watch?v=' + videoId;
+  var statusEl = document.getElementById('dls-' + videoId);
+  var btn = evt.target;
+
+  btn.disabled = true;
+  setDlStatus(statusEl, 'downloading', '⏳ Téléchargement en cours…');
+
+  fetch(SERVER + '/download', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: url, format: fmt })
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    if (d.error) throw new Error(d.error);
+    pollStatus(d.job_id, statusEl, btn);
+  })
+  .catch(function(e) {
+    setDlStatus(statusEl, 'error', '❌ ' + e.message);
+    btn.disabled = false;
+  });
+}
+
+function pollStatus(jobId, statusEl, btn) {
+  fetch(SERVER + '/status/' + jobId)
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (d.status === 'done') {
+        setDlStatus(statusEl, 'done', '✓ ' + (d.filename || 'Téléchargé dans ~/Downloads/YouTube'));
+        btn.disabled = false;
+      } else if (d.status === 'error') {
+        setDlStatus(statusEl, 'error', '❌ ' + d.message);
+        btn.disabled = false;
+      } else {
+        setTimeout(function() { pollStatus(jobId, statusEl, btn); }, 1500);
+      }
+    })
+    .catch(function(e) {
+      setDlStatus(statusEl, 'error', '❌ Erreur réseau : ' + e.message);
+      btn.disabled = false;
+    });
+}
+
+function setDlStatus(el, cls, msg) {
+  if (!el) return;
+  el.className = 'dl-status ' + cls;
+  el.textContent = msg;
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────
+renderChips();
+checkServer();
+setInterval(checkServer, 15000);
+</script>
+</body>
+</html>
