@@ -102,6 +102,7 @@
   .ep-meta-row { display: flex; align-items: center; gap: 10px; }
   .ep-date { font-size: 11px; color: var(--muted); }
   .ep-views { font-size: 11px; color: var(--amber); }
+  .ep-duration { font-size: 11px; color: var(--hint); }
   .ep-expand { display: flex; align-items: center; padding: 0 10px; color: var(--hint); flex-shrink: 0; cursor: pointer; transition: transform 0.2s; }
   .ep-card.expanded .ep-expand { transform: rotate(180deg); }
 
@@ -127,23 +128,6 @@
   .progress-bar { height: 3px; background: var(--surface2); border-radius: 2px; margin-bottom: 1rem; overflow: hidden; }
   .progress-fill { height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.3s; }
   .empty-state { text-align: center; padding: 2rem; color: var(--muted); font-size: 13px; }
-
-  /* Download */
-  .server-status { display:inline-flex; align-items:center; gap:6px; font-size:11px; padding:4px 10px; border-radius:20px; border:1px solid var(--border); color:var(--hint); }
-  .server-status.online { color:var(--green); border-color:rgba(60,184,122,0.3); background:rgba(60,184,122,0.08); }
-  .server-status.offline { color:#e07878; border-color:rgba(224,60,60,0.3); background:rgba(224,60,60,0.06); }
-  .server-dot { width:6px; height:6px; border-radius:50%; background:currentColor; }
-  .dl-row { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
-  .btn-dl { font-size:11px; padding:4px 10px; border-radius:var(--radius-sm); cursor:pointer; font-family:var(--font); border:1px solid; transition:all 0.15s; }
-  .btn-dl-video { background:rgba(74,158,255,0.1); color:var(--blue); border-color:rgba(74,158,255,0.3); }
-  .btn-dl-video:hover:not(:disabled) { background:rgba(74,158,255,0.2); }
-  .btn-dl-mp3 { background:rgba(245,166,35,0.1); color:var(--amber); border-color:rgba(245,166,35,0.3); }
-  .btn-dl-mp3:hover:not(:disabled) { background:rgba(245,166,35,0.2); }
-  .btn-dl:disabled { opacity:0.5; cursor:not-allowed; }
-  .dl-status { font-size:11px; margin-top:4px; padding:3px 8px; border-radius:4px; display:none; }
-  .dl-status.downloading { color:#7ab8ff; background:rgba(74,158,255,0.08); display:block; }
-  .dl-status.done { color:var(--green); background:rgba(60,184,122,0.08); display:block; }
-  .dl-status.error { color:#e07878; background:rgba(224,60,60,0.08); display:block; }
 </style>
 </head>
 <body>
@@ -160,10 +144,7 @@
         <div class="app-sub">Flux RSS · Suivi de visionnage local</div>
       </div>
     </div>
-    <div style="display:flex;gap:8px;align-items:center;">
-    <span class="server-status" id="serverStatus"><span class="server-dot"></span> Serveur…</span>
     <button class="header-btn" onclick="togglePanel('settingsPanel')">⚙ Paramètres</button>
-  </div>
   </div>
 
   <!-- Settings panel (collapsible) -->
@@ -227,12 +208,17 @@
 
 <script>
 // ── Constants ──────────────────────────────────────────────────────────────
-var SHORTCUTS_VERSION = 3;
+var SHORTCUTS_VERSION = 5;
 var DEFAULT_SHORTCUTS = [
   { id: 'UCzQUP1qoWDoEbmsQxvdjxgQ', name: '🎙 PowerfulJRE' },
   { id: 'UCWtD8JN9hkxL5TJL_ktaNZA', name: '📐 Grand Angle' },
   { id: 'UCkNZ-QtRIj0VepSoliDl_Bw', name: '🌐 Grand Angle Nova' },
-  { id: 'UCT5FYQ_io06t7aY8rShgzvA', name: '₿ Grand Angle Bitcoin' }
+  { id: 'UCT5FYQ_io06t7aY8rShgzvA', name: '₿ Grand Angle Bitcoin' },
+  { id: 'UCxH16958KSxT4Z9yL_9JYtw', name: '🎬 EGO' },
+  { id: 'UCJORaeVBk1zy44O8VHB73qQ', name: '💻 Code BH' },
+  { id: 'UCRCCAnVyzDTcqNYh0pDcq7Q', name: '💰 Finary' },
+  { id: 'UConJDkGk921yT9hISzFqpzw', name: '🔬 Freethink' },
+  { id: 'UC9gcw8-7IzzaosI4c0KCP0g', name: '🔍 Cash Investigation' }
 ];
 var PROXIES = [
   { name:'corsproxy.io', build: function(u){ return 'https://corsproxy.io/?'+encodeURIComponent(u); }, extract: function(r){ return r.text(); } },
@@ -242,8 +228,6 @@ var PROXIES = [
 
 // ── State ──────────────────────────────────────────────────────────────────
 var allVideos = [];       // [{videoId, title, channelName, channelId, date, desc, thumb, views}]
-var serverOnline = false;
-var SERVER = 'http://localhost:5001';
 var currentTab = 'all';
 var previewChannelId = '';
 var previewChannelName = '';
@@ -351,6 +335,9 @@ function parseRSS(content, channelName, channelId, maxVideos) {
     var pub = e.querySelector('published') ? e.querySelector('published').textContent : '';
     var statsEl = e.querySelector('statistics');
     var views = statsEl ? parseInt(statsEl.getAttribute('views') || '0') : 0;
+    // Duration from yt:duration (seconds) — not always present in RSS
+    var durEl = e.querySelector('duration');
+    var durSec = durEl ? parseInt(durEl.getAttribute('seconds') || '0') : 0;
     var thumbEl = e.querySelector('thumbnail');
     var thumb = thumbEl ? thumbEl.getAttribute('url') : '';
     if (!thumb && vid) thumb = 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg';
@@ -363,7 +350,8 @@ function parseRSS(content, channelName, channelId, maxVideos) {
       date: pub ? new Date(pub) : new Date(0),
       desc: descEl ? descEl.textContent.trim() : '',
       thumb: thumb,
-      views: views
+      views: views,
+      duration: durSec
     };
   });
 }
@@ -512,6 +500,7 @@ function renderFeed() {
     var dateStr = v.date.getTime() ? v.date.toLocaleDateString('fr-FR', {day:'numeric', month:'short', year:'numeric'}) : '';
     var isNew = v.date.getTime() && (now - v.date) / 86400000 <= 5;
     var viewsStr = formatViews(v.views);
+    var durStr = formatDuration(v.duration);
     var hasDesc = v.desc.length > 0;
 
     // Channel separator (sort by channel only)
@@ -542,6 +531,7 @@ function renderFeed() {
             '<div class="ep-meta-row">' +
               (dateStr ? '<span class="ep-date">' + dateStr + '</span>' : '') +
               (viewsStr ? '<span class="ep-views">👁 ' + viewsStr + '</span>' : '') +
+              (formatDuration(v.duration) ? '<span class="ep-duration">⏱ ' + formatDuration(v.duration) + '</span>' : '') +
             '</div>' +
           '</div>' +
           '<div class="ep-expand" onclick="toggleExpand(\'' + esc(v.videoId) + '\')">' +
@@ -558,13 +548,6 @@ function renderFeed() {
             ? '<a class="yt-link" href="https://www.youtube.com/watch?v=' + esc(v.videoId) + '" target="_blank">' +
               '<svg viewBox="0 0 24 24"><path d="M23.5 6.19a3.02 3.02 0 00-2.12-2.12C19.54 3.5 12 3.5 12 3.5s-7.54 0-9.38.57A3.02 3.02 0 00.5 6.19C0 8.04 0 12 0 12s0 3.96.5 5.81a3.02 3.02 0 002.12 2.12C4.46 20.5 12 20.5 12 20.5s7.54 0 9.38-.57a3.02 3.02 0 002.12-2.12C24 15.96 24 12 24 12s0-3.96-.5-5.81zM9.75 15.5v-7l6.5 3.5-6.5 3.5z"/></svg>' +
               ' Voir sur YouTube</a>'
-            : '') +
-          (v.videoId && serverOnline
-            ? '<div class="dl-row">' +
-              '<button class="btn-dl btn-dl-video" onclick="startDownload(event,\'' + esc(v.videoId) + '\',\'video\')">⬇ Vidéo MP4</button>' +
-              '<button class="btn-dl btn-dl-mp3"  onclick="startDownload(event,\'' + esc(v.videoId) + '\',\'mp3\')">🎵 Audio MP3</button>' +
-              '</div>' +
-              '<div class="dl-status" id="dls-' + esc(v.videoId) + '"></div>'
             : '') +
         '</div>' +
       '</div>';
@@ -615,6 +598,15 @@ function clearFeed() {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
+function formatDuration(sec) {
+  if (!sec || isNaN(sec) || sec <= 0) return '';
+  var h = Math.floor(sec / 3600);
+  var m = Math.floor((sec % 3600) / 60);
+  var s = sec % 60;
+  if (h > 0) return h + 'h' + (m > 0 ? String(m).padStart(2,'0') + 'm' : '');
+  if (m > 0) return m + 'm' + (s > 0 ? String(s).padStart(2,'0') + 's' : '');
+  return s + 's';
+}
 function formatViews(n) {
   if (!n || isNaN(n)) return '';
   if (n >= 1000000) return (n/1000000).toFixed(1).replace('.0','') + ' M vues';
@@ -625,81 +617,8 @@ function showError(msg) { var e = document.getElementById('error'); e.style.disp
 function showInfo(msg) { var e = document.getElementById('infoBox'); e.style.display = msg ? 'block' : 'none'; e.textContent = msg; }
 function esc(str) { return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-
-// ── Server ping ────────────────────────────────────────────────────────────
-function checkServer() {
-  var el = document.getElementById('serverStatus');
-  fetch(SERVER + '/ping', { signal: AbortSignal.timeout(2000) })
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-      serverOnline = true;
-      el.className = 'server-status online';
-      el.innerHTML = '<span class="server-dot"></span> Serveur actif';
-    })
-    .catch(function() {
-      serverOnline = false;
-      el.className = 'server-status offline';
-      el.innerHTML = '<span class="server-dot"></span> Serveur hors ligne';
-    });
-}
-
-// ── Download ───────────────────────────────────────────────────────────────
-function startDownload(evt, videoId, fmt) {
-  evt.stopPropagation();
-  if (!serverOnline) { alert('Le serveur Flask n\'est pas démarré.\nLance : python server.py'); return; }
-  var url = 'https://www.youtube.com/watch?v=' + videoId;
-  var statusEl = document.getElementById('dls-' + videoId);
-  var btn = evt.target;
-
-  btn.disabled = true;
-  setDlStatus(statusEl, 'downloading', '⏳ Téléchargement en cours…');
-
-  fetch(SERVER + '/download', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url: url, format: fmt })
-  })
-  .then(function(r) { return r.json(); })
-  .then(function(d) {
-    if (d.error) throw new Error(d.error);
-    pollStatus(d.job_id, statusEl, btn);
-  })
-  .catch(function(e) {
-    setDlStatus(statusEl, 'error', '❌ ' + e.message);
-    btn.disabled = false;
-  });
-}
-
-function pollStatus(jobId, statusEl, btn) {
-  fetch(SERVER + '/status/' + jobId)
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-      if (d.status === 'done') {
-        setDlStatus(statusEl, 'done', '✓ ' + (d.filename || 'Téléchargé dans ~/Downloads/YouTube'));
-        btn.disabled = false;
-      } else if (d.status === 'error') {
-        setDlStatus(statusEl, 'error', '❌ ' + d.message);
-        btn.disabled = false;
-      } else {
-        setTimeout(function() { pollStatus(jobId, statusEl, btn); }, 1500);
-      }
-    })
-    .catch(function(e) {
-      setDlStatus(statusEl, 'error', '❌ Erreur réseau : ' + e.message);
-      btn.disabled = false;
-    });
-}
-
-function setDlStatus(el, cls, msg) {
-  if (!el) return;
-  el.className = 'dl-status ' + cls;
-  el.textContent = msg;
-}
-
 // ── Init ───────────────────────────────────────────────────────────────────
 renderChips();
-checkServer();
-setInterval(checkServer, 15000);
 </script>
 </body>
 </html>
