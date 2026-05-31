@@ -68,6 +68,8 @@
   .chip-remove { width: 13px; height: 13px; border-radius: 50%; background: transparent; border: none; color: var(--hint); font-size: 10px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; font-family: var(--font); transition: all 0.15s; }
   .chip-remove:hover { background: rgba(224,60,60,0.2); color: #e07878; transform: none; }
   .chip-empty { font-size: 11px; color: var(--hint); font-style: italic; }
+  .btn-io { font-size: 11px; padding: 3px 9px; border-radius: var(--radius-sm); background: var(--surface2); border: 1px solid var(--border); color: var(--muted); cursor: pointer; font-family: var(--font); transition: all 0.15s; }
+  .btn-io:hover { border-color: var(--border2); color: var(--text); }
 
   /* Feed toolbar */
   .feed-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; flex-wrap: wrap; gap: 8px; }
@@ -168,8 +170,16 @@
         <button class="btn-save" id="saveBtn" onclick="saveShortcut()">＋ Ajouter aux raccourcis</button>
       </div>
       <hr class="divider">
-      <div class="quick-title">Mes chaînes favorites</div>
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+        <div class="quick-title" style="margin-bottom:0">Mes chaînes favorites</div>
+        <div style="display:flex; gap:5px;">
+          <button class="btn-io" onclick="exportShortcuts()" title="Exporter vers iCloud / fichier JSON">⬆ Exporter</button>
+          <button class="btn-io" onclick="document.getElementById('importFile').click()" title="Importer depuis un fichier JSON">⬇ Importer</button>
+          <input type="file" id="importFile" accept=".json" style="display:none" onchange="importShortcuts(this)">
+        </div>
+      </div>
       <div class="chips" id="chipsContainer"></div>
+      <div id="ioMsg" style="display:none;font-size:11px;margin-top:6px;padding:4px 8px;border-radius:4px;"></div>
     </div>
   </div>
 
@@ -616,6 +626,86 @@ function formatViews(n) {
 function showError(msg) { var e = document.getElementById('error'); e.style.display = msg ? 'block' : 'none'; e.innerHTML = msg; }
 function showInfo(msg) { var e = document.getElementById('infoBox'); e.style.display = msg ? 'block' : 'none'; e.textContent = msg; }
 function esc(str) { return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ── Export / Import ───────────────────────────────────────────────────────
+var EXPORT_FILENAME = 'yt-chaines-favorites.json';
+
+function exportShortcuts() {
+  var list = loadShortcuts();
+  var seen = getSeenIds();
+  var payload = JSON.stringify({
+    version: SHORTCUTS_VERSION,
+    exported_at: new Date().toISOString(),
+    shortcuts: list,
+    seen_ids: seen
+  }, null, 2);
+  var blob = new Blob([payload], { type: 'application/json' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = EXPORT_FILENAME;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  var seenCount = Object.keys(seen).length;
+  showIoMsg('✓ Exporté : ' + list.length + ' chaîne(s), ' + seenCount + ' vidéo(s) marquée(s) comme vues', 'ok');
+}
+
+function importShortcuts(input) {
+  var file = input.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      var data = JSON.parse(e.target.result);
+      var incoming = Array.isArray(data) ? data : (data.shortcuts || []);
+      if (!incoming.length) throw new Error('Fichier vide ou format invalide.');
+
+      // Merge shortcuts
+      var existing = loadShortcuts();
+      var existingIds = existing.map(function(s){ return s.id; });
+      var added = 0;
+      incoming.forEach(function(s) {
+        if (s.id && s.name && existingIds.indexOf(s.id) === -1) {
+          existing.push(s);
+          existingIds.push(s.id);
+          added++;
+        }
+      });
+      saveShortcuts(existing);
+
+      // Merge seen_ids — union des deux sets (vu sur n'importe quel device = vu)
+      var seenAdded = 0;
+      if (data.seen_ids && typeof data.seen_ids === 'object') {
+        var localSeen = getSeenIds();
+        var incomingIds = Object.keys(data.seen_ids);
+        incomingIds.forEach(function(id) {
+          if (!localSeen[id]) { localSeen[id] = 1; seenAdded++; }
+        });
+        setSeenIds(localSeen);
+      }
+
+      renderChips();
+      if (allVideos.length) { renderFeed(); updateBadges(); }
+
+      var msg = '✓ ' + added + ' chaîne(s) ajoutée(s)';
+      if (seenAdded > 0) msg += ', ' + seenAdded + ' vidéo(s) marquée(s) comme vues';
+      showIoMsg(msg, 'ok');
+    } catch(err) {
+      showIoMsg('❌ Erreur : ' + err.message, 'err');
+    }
+    input.value = '';
+  };
+  reader.readAsText(file);
+}
+
+function showIoMsg(msg, type) {
+  var el = document.getElementById('ioMsg');
+  el.style.display = 'block';
+  el.textContent = msg;
+  el.style.background = type === 'ok' ? 'rgba(60,184,122,0.1)' : 'rgba(224,60,60,0.1)';
+  el.style.color = type === 'ok' ? 'var(--green)' : '#e07878';
+  clearTimeout(el._t);
+  el._t = setTimeout(function(){ el.style.display = 'none'; }, 4000);
+}
 
 // ── Init ───────────────────────────────────────────────────────────────────
 renderChips();
