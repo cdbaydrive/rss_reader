@@ -124,6 +124,7 @@
   .yt-link svg { width: 13px; height: 13px; fill: var(--blue); }
 
   .new-badge { display: inline-block; font-size: 9px; background: rgba(60,184,122,0.15); color: var(--green); border-radius: 3px; padding: 1px 5px; margin-left: 5px; vertical-align: middle; font-weight: 600; }
+  .short-badge { display: inline-block; font-size: 9px; background: rgba(59,130,246,0.15); color: #3b82f6; border-radius: 3px; padding: 1px 5px; margin-left: 5px; vertical-align: middle; font-weight: 600; }
 
   /* States */
   .state-box { text-align: center; padding: 3rem 1rem; color: var(--muted); font-size: 13px; line-height: 2; }
@@ -148,6 +149,9 @@
       </div>
       <div>
         <div class="app-title">YouTube RSS Reader</div>
+  <div style="font-size:12px; color:var(--hint); margin-bottom:10px; padding:8px 12px; background:var(--surface); border-radius:6px;">
+    <strong>⚠ Note :</strong> Cette app utilise maintenant l'API YouTube Data v3 au lieu de proxies CORS. Ajoute ta clé API gratuite dans les <strong>Paramètres</strong> ci-dessous (Google Cloud Console, gratuit 10k req/jour).
+  </div>
         <div class="app-sub">Flux RSS · Suivi de visionnage local</div>
       </div>
     </div>
@@ -169,6 +173,18 @@
       <div class="field">
         <label>Vidéos par chaîne à charger</label>
         <input type="number" id="maxVideos" value="10" min="1" max="20" style="width:80px" />
+      </div>
+      <div class="field" style="display:flex; align-items:center; gap:8px; justify-content:space-between;">
+        <label style="margin:0">Afficher les Shorts (≤60s)</label>
+        <input type="checkbox" id="showShorts" style="width:20px; height:20px; cursor:pointer;" />
+      </div>
+      <div class="field">
+        <label>Clé API YouTube Data v3</label>
+        <input type="password" id="youtubeApiKey" class="full" placeholder="AIza..." />
+        <div class="hint-text">🔑 <a href="https://console.cloud.google.com/" target="_blank" style="color:var(--link)">Google Cloud Console</a> → Enable YouTube Data API v3 → Create API Key. Gratuit (10k req/jour). Se sauvegarde automatiquement.</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn-ghost" onclick="setYoutubeApiKey(document.getElementById('youtubeApiKey').value); showInfo('✓ Clé API sauvegardée.');" style="font-size:12px; padding:6px 12px;">💾 Sauvegarder la clé</button>
       </div>
       <div class="btn-row">
         <button class="btn-ghost" onclick="previewChannel()">👁 Aperçu</button>
@@ -235,11 +251,9 @@ var DEFAULT_SHORTCUTS = [
   { id: 'UConJDkGk921yT9hISzFqpzw', name: '🔬 Freethink' },
   { id: 'UC9gcw8-7IzzaosI4c0KCP0g', name: '🔍 Cash Investigation' }
 ];
-var PROXIES = [
-  { name:'corsproxy.io', build: function(u){ return 'https://corsproxy.io/?'+encodeURIComponent(u); }, extract: function(r){ return r.text(); } },
-  { name:'allorigins',   build: function(u){ return 'https://api.allorigins.win/get?url='+encodeURIComponent(u); }, extract: function(r){ return r.json().then(function(d){ return d.contents; }); } },
-  { name:'codetabs',     build: function(u){ return 'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(u); }, extract: function(r){ return r.text(); } }
-];
+
+// ── YouTube Data API v3 ────────────────────────────────────────────────────
+var YOUTUBE_API_BASE = 'https://www.googleapis.com/youtube/v3';
 
 // ── State ──────────────────────────────────────────────────────────────────
 var allVideos = [];       // [{videoId, title, channelName, channelId, date, desc, thumb, views}]
@@ -287,6 +301,50 @@ function markAll(seen) {
   updateBadges();
 }
 
+// ── Shorts helpers ─────────────────────────────────────────────────────────
+function isShort(video) {
+  return video.isShortForm === true;
+}
+function getShowShorts() {
+  return localStorage.getItem('show_shorts') === 'true';
+}
+
+// ── YouTube API Key helpers ────────────────────────────────────────────────
+function getYoutubeApiKey() {
+  var key = (localStorage.getItem('youtube_api_key') || '').trim();
+  console.log('[DEBUG] getYoutubeApiKey:', key ? 'clé trouvée (' + key.length + ' chars)' : 'aucune clé');
+  return key;
+}
+function setYoutubeApiKey(key) {
+  try { 
+    localStorage.setItem('youtube_api_key', key.trim());
+    console.log('[DEBUG] setYoutubeApiKey: clé sauvegardée (' + key.length + ' chars)');
+  } catch(e) { 
+    console.error('[DEBUG] setYoutubeApiKey: erreur localStorage:', e.message);
+  }
+  document.getElementById('youtubeApiKey').value = key.trim();
+}
+function loadYoutubeApiKeyFromUI() {
+  var key = (document.getElementById('youtubeApiKey').value || '').trim();
+  console.log('[DEBUG] loadYoutubeApiKeyFromUI: clé du champ input:', key ? 'trouvée (' + key.length + ' chars)' : 'vide');
+  if (key) setYoutubeApiKey(key);
+  return key;
+}
+// Load API key on page init
+window.addEventListener('load', function() {
+  var savedKey = getYoutubeApiKey();
+  console.log('[DEBUG] page load: localStorage.youtube_api_key =', savedKey ? 'défini' : 'vide');
+  if (savedKey) document.getElementById('youtubeApiKey').value = savedKey;
+  
+  // Load show shorts preference
+  var showShorts = localStorage.getItem('show_shorts') === 'true';
+  document.getElementById('showShorts').checked = showShorts;
+  document.getElementById('showShorts').addEventListener('change', function() {
+    localStorage.setItem('show_shorts', this.checked);
+    if (allVideos.length > 0) renderFeed();
+  });
+});
+
 // ── Shortcuts UI ───────────────────────────────────────────────────────────
 function renderChips() {
   var c = document.getElementById('chipsContainer');
@@ -322,59 +380,89 @@ function togglePanel(id) {
 }
 
 // ── Proxy fetch ────────────────────────────────────────────────────────────
-async function fetchWithFallback(url) {
-  var lastErr = '';
-  for (var i = 0; i < PROXIES.length; i++) {
-    var p = PROXIES[i];
-    try {
-      var res = await fetch(p.build(url), { signal: AbortSignal.timeout(8000) });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      var content = await p.extract(res);
-      if (!content || content.length < 50) throw new Error('Réponse vide');
-      return content;
-    } catch(e) { lastErr = p.name + ': ' + e.message; }
+// ── YouTube Data API v3 – Fetch videos ────────────────────────────────────
+async function fetchChannelVideosFromAPI(channelId, maxVideos, apiKey) {
+  if (!apiKey) throw new Error('Clé API YouTube manquante. Ajoute-la dans Paramètres.');
+  
+  try {
+    // Step 1: Search for videos in the channel, ordered by date (most recent first)
+    var searchUrl = YOUTUBE_API_BASE + '/search' +
+      '?key=' + encodeURIComponent(apiKey) +
+      '&channelId=' + encodeURIComponent(channelId) +
+      '&order=date' +
+      '&maxResults=' + maxVideos +
+      '&type=video' +
+      '&part=snippet';
+    
+    var searchRes = await fetch(searchUrl);
+    if (!searchRes.ok) throw new Error('Erreur API search (HTTP ' + searchRes.status + ')');
+    var searchData = await searchRes.json();
+    
+    if (searchData.error) throw new Error('API error: ' + (searchData.error.message || 'unknown'));
+    if (!searchData.items || searchData.items.length === 0) throw new Error('Aucune vidéo trouvée');
+    
+    // Extract videoIds from search results
+    var videoIds = searchData.items.map(function(item) { return item.id.videoId; }).join(',');
+    var channelName = searchData.items[0].snippet.channelTitle;
+    
+    // Step 2: Get detailed stats (views, duration) for each video
+    var statsUrl = YOUTUBE_API_BASE + '/videos' +
+      '?key=' + encodeURIComponent(apiKey) +
+      '&id=' + encodeURIComponent(videoIds) +
+      '&part=statistics,contentDetails,snippet';
+    
+    var statsRes = await fetch(statsUrl);
+    if (!statsRes.ok) throw new Error('Erreur API videos (HTTP ' + statsRes.status + ')');
+    var statsData = await statsRes.json();
+    if (statsData.error) throw new Error('API error: ' + (statsData.error.message || 'unknown'));
+    
+    // Build video objects
+    var videos = statsData.items.map(function(item) {
+      var snippet = item.snippet;
+      var stats = item.statistics;
+      var content = item.contentDetails;
+      
+      // Parse duration (PT5M30S → 330 seconds)
+      var durSec = 0;
+      if (content && content.duration) {
+        var match = content.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+        if (match) {
+          durSec = (parseInt(match[1]) || 0) * 3600 + (parseInt(match[2]) || 0) * 60 + (parseInt(match[3]) || 0);
+        }
+      }
+      
+      // Check if video is a Short by looking for 'shorts' tag (YouTube adds this automatically)
+      var isShortForm = snippet.tags && Array.isArray(snippet.tags) && snippet.tags.indexOf('shorts') !== -1;
+      
+      return {
+        videoId: item.id,
+        title: snippet.title,
+        channelName: channelName,
+        channelId: channelId,
+        date: new Date(snippet.publishedAt),
+        desc: snippet.description || '',
+        thumb: (snippet.thumbnails && snippet.thumbnails.medium) ? snippet.thumbnails.medium.url : 'https://i.ytimg.com/vi/' + item.id + '/mqdefault.jpg',
+        views: parseInt(stats.viewCount || '0'),
+        duration: durSec,
+        isShortForm: isShortForm
+      };
+    });
+    
+    return videos;
+  } catch(e) {
+    throw new Error(e.message || 'Erreur lors de la récupération des vidéos');
   }
-  throw new Error('Tous les proxies ont échoué — ' + lastErr);
-}
-
-// ── Parse RSS ──────────────────────────────────────────────────────────────
-function parseRSS(content, channelName, channelId, maxVideos) {
-  var parser = new DOMParser();
-  var xml = parser.parseFromString(content, 'application/xml');
-  if (xml.querySelector('parsererror')) throw new Error('XML invalide pour ' + channelName);
-  var title = xml.querySelector('feed > title');
-  var name = (title ? title.textContent : null) || channelName;
-  var entries = Array.from(xml.querySelectorAll('entry')).slice(0, maxVideos);
-  return entries.map(function(e) {
-    var vid = e.querySelector('videoId') ? e.querySelector('videoId').textContent : '';
-    var pub = e.querySelector('published') ? e.querySelector('published').textContent : '';
-    var statsEl = e.querySelector('statistics');
-    var views = statsEl ? parseInt(statsEl.getAttribute('views') || '0') : 0;
-    // Duration from yt:duration (seconds) — not always present in RSS
-    var durEl = e.querySelector('duration');
-    var durSec = durEl ? parseInt(durEl.getAttribute('seconds') || '0') : 0;
-    var thumbEl = e.querySelector('thumbnail');
-    var thumb = thumbEl ? thumbEl.getAttribute('url') : '';
-    if (!thumb && vid) thumb = 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg';
-    var descEl = e.querySelector('description');
-    return {
-      videoId: vid,
-      title: e.querySelector('title') ? e.querySelector('title').textContent : '(sans titre)',
-      channelName: name,
-      channelId: channelId,
-      date: pub ? new Date(pub) : new Date(0),
-      desc: descEl ? descEl.textContent.trim() : '',
-      thumb: thumb,
-      views: views,
-      duration: durSec
-    };
-  });
 }
 
 // ── Load all channels ──────────────────────────────────────────────────────
 async function loadAllChannels() {
   var shortcuts = loadShortcuts();
   if (!shortcuts.length) { showError('Aucune chaîne dans tes raccourcis. Ajoute-en via les paramètres.'); return; }
+  
+  // Load API key from UI and save it
+  var apiKey = loadYoutubeApiKeyFromUI();
+  if (!apiKey) { showError('⚠ Clé API YouTube manquante. Ajoute-la dans Paramètres.'); return; }
+  
   var maxVideos = parseInt(document.getElementById('maxVideos').value) || 10;
 
   allVideos = [];
@@ -396,9 +484,7 @@ async function loadAllChannels() {
     var s = shortcuts[i];
     showInfo('Chargement ' + (i+1) + '/' + total + ' — ' + s.name + '…');
     try {
-      var url = 'https://www.youtube.com/feeds/videos.xml?channel_id=' + s.id;
-      var content = await fetchWithFallback(url);
-      var videos = parseRSS(content, s.name, s.id, maxVideos);
+      var videos = await fetchChannelVideosFromAPI(s.id, maxVideos, apiKey);
       allVideos = allVideos.concat(videos);
     } catch(e) {
       errors.push(s.name + ' : ' + e.message);
@@ -436,14 +522,18 @@ async function previewChannel() {
   previewChannelId = ''; previewChannelName = '';
   document.getElementById('saveBtn').style.display = 'none';
   try {
-    var url = 'https://www.youtube.com/feeds/videos.xml?channel_id=' + id;
-    var content = await fetchWithFallback(url);
-    var parser = new DOMParser();
-    var xml = parser.parseFromString(content, 'application/xml');
-    var t = xml.querySelector('feed > title');
+    // Load API key from UI
+    var apiKey = loadYoutubeApiKeyFromUI();
+    if (!apiKey) { showError('⚠ Clé API YouTube manquante. Ajoute-la dans Paramètres.'); showInfo(''); return; }
+    
+    // Fetch 1 video from the channel to get channel name
+    var videos = await fetchChannelVideosFromAPI(id, 1, apiKey);
+    if (videos.length === 0) throw new Error('Chaîne vide ou non trouvée');
+    
     previewChannelId = id;
-    previewChannelName = t ? t.textContent : id;
+    previewChannelName = videos[0].channelName;
     showInfo('✓ Chaîne trouvée : ' + previewChannelName);
+    
     var btn = document.getElementById('saveBtn');
     var list = loadShortcuts();
     if (!list.some(function(s){ return s.id === id; })) {
@@ -482,10 +572,16 @@ function renderFeed() {
   var seenIds = getSeenIds();
   var sort = document.getElementById('sortSelect').value;
   var now = new Date();
+  var showShorts = getShowShorts();
 
   var filtered = allVideos.filter(function(v) {
-    if (currentTab === 'unwatched') return !seenIds[v.videoId];
-    if (currentTab === 'watched') return !!seenIds[v.videoId];
+    // Filter by tab (watched/unwatched)
+    if (currentTab === 'unwatched' && seenIds[v.videoId]) return false;
+    if (currentTab === 'watched' && !seenIds[v.videoId]) return false;
+    
+    // Filter shorts if not showing them
+    if (!showShorts && isShort(v)) return false;
+    
     return true;
   });
 
@@ -517,6 +613,7 @@ function renderFeed() {
     var viewsStr = formatViews(v.views);
     var durStr = formatDuration(v.duration);
     var hasDesc = v.desc.length > 0;
+    var shortBadge = isShort(v) ? '<span class="short-badge">📱 Short</span>' : '';
 
     // Channel separator (sort by channel only)
     var sep = '';
@@ -541,7 +638,7 @@ function renderFeed() {
           '<div class="ep-info">' +
             '<div class="ep-channel">' + esc(v.channelName) + '</div>' +
             '<div class="ep-title" onclick="toggleExpand(\'' + esc(v.videoId) + '\')">' +
-              esc(v.title) + (isNew ? '<span class="new-badge">Nouveau</span>' : '') +
+              esc(v.title) + (isNew ? '<span class="new-badge">Nouveau</span>' : '') + shortBadge +
             '</div>' +
             '<div class="ep-meta-row">' +
               (dateStr ? '<span class="ep-date">' + dateStr + '</span>' : '') +
