@@ -137,6 +137,11 @@
   .progress-fill { height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.3s; }
   .empty-state { text-align: center; padding: 2rem; color: var(--muted); font-size: 13px; }
 </style>
+
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 </head>
 <body>
 <div class="container">
@@ -148,11 +153,10 @@
         <svg viewBox="0 0 24 24"><path d="M23.5 6.19a3.02 3.02 0 00-2.12-2.12C19.54 3.5 12 3.5 12 3.5s-7.54 0-9.38.57A3.02 3.02 0 00.5 6.19C0 8.04 0 12 0 12s0 3.96.5 5.81a3.02 3.02 0 002.12 2.12C4.46 20.5 12 20.5 12 20.5s7.54 0 9.38-.57a3.02 3.02 0 002.12-2.12C24 15.96 24 12 24 12s0-3.96-.5-5.81zM9.75 15.5v-7l6.5 3.5-6.5 3.5z"/></svg>
       </div>
       <div>
-        <div class="app-title">YouTube RSS Reader</div>
-  <div style="font-size:12px; color:var(--hint); margin-bottom:10px; padding:8px 12px; background:var(--surface); border-radius:6px;">
-    <strong>⚠ Note :</strong> Cette app utilise maintenant l'API YouTube Data v3 au lieu de proxies CORS. Ajoute ta clé API gratuite dans les <strong>Paramètres</strong> ci-dessous (Google Cloud Console, gratuit 10k req/jour).
-  </div>
-        <div class="app-sub">Flux RSS · Suivi de visionnage local</div>
+        <div class="app-title" style="display:flex; align-items:center; gap:8px;">
+          YouTube RSS Reader
+          <span id="syncIndicator" title="État de la synchronisation Firebase" style="font-size:11px; padding:2px 8px; border-radius:10px; background:#555; color:#fff; font-weight:500; white-space:nowrap;">Hors ligne</span>
+        </div>
       </div>
     </div>
     <button class="header-btn" onclick="togglePanel('settingsPanel')">⚙ Paramètres</button>
@@ -160,10 +164,6 @@
 
   <!-- Settings panel (collapsible) -->
   <div class="panel collapsed" id="settingsPanel">
-    <div class="panel-header" onclick="togglePanel('settingsPanel')">
-      <span class="panel-title">Paramètres & Raccourcis</span>
-      <span class="panel-chevron">▾</span>
-    </div>
     <div class="panel-body">
       <div class="field">
         <label>Ajouter une chaîne par Channel ID</label>
@@ -190,6 +190,23 @@
         <button class="btn-ghost" onclick="previewChannel()">👁 Aperçu</button>
         <button class="btn-save" id="saveBtn" onclick="saveShortcut()">＋ Ajouter aux raccourcis</button>
       </div>
+      
+      <hr class="divider">
+      <div class="quick-title">Synchronisation Firebase (vu / non vu)</div>
+      <div id="authStatus" style="font-size:12px; margin-bottom:4px; color:var(--hint);">Non connecté</div>
+      <div style="font-size:11px; color:var(--hint); margin-bottom:8px;">Ouvre les Paramètres, entre email + mot de passe, puis clique sur « Se connecter ».</div>
+      <div id="authForm" class="field">
+        <label>Email</label>
+        <input type="email" id="authEmail" class="full" placeholder="ton@email.com" />
+        <label style="margin-top:8px">Mot de passe</label>
+        <input type="password" id="authPassword" class="full" placeholder="••••••••" />
+        <div class="btn-row" style="margin-top:8px;">
+          <button class="btn-primary" type="button" onclick="doLogin()" style="font-weight:600; padding:8px 16px;">Se connecter</button>
+          <button class="btn-ghost" id="logoutBtn" onclick="doLogout()" style="display:none;">Se déconnecter</button>
+        </div>
+        <div class="hint-text">Les statuts "vu" seront synchronisés en temps réel entre tous tes appareils connectés avec le même compte.</div>
+      </div>
+
       <hr class="divider">
       <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
         <div class="quick-title" style="margin-bottom:0">Mes chaînes favorites</div>
@@ -281,11 +298,179 @@ function saveShortcutsRaw(list) {
 }
 function saveShortcuts(list) { try { saveShortcutsRaw(list); } catch(e) {} }
 
-function getSeenIds() {
+
+// ── Firebase config — REMPLACE PAR TES VALEURS ─────────────────────────────
+const firebaseConfig = {
+  apiKey: "AIzaSyAUqTvvi00EHA3NePx5dIIwIyyxmF-Kh78",
+  authDomain: "rss-87272.firebaseapp.com",
+  databaseURL: "https://rss-87272-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "rss-87272",
+  storageBucket: "rss-87272.firebasestorage.app",
+  messagingSenderId: "170067901467",
+  appId: "1:170067901467:web:c150b0c526c18512a54cbe"
+};
+
+let firebaseApp = null;
+let firebaseDb = null;
+let firebaseAuth = null;
+let currentUser = null;
+let seenListener = null;
+let suppressPush = false;
+
+function initFirebase() {
+  try {
+    if (!firebase.apps.length) {
+      firebaseApp = firebase.initializeApp(firebaseConfig);
+    } else {
+      firebaseApp = firebase.app();
+    }
+    firebaseDb = firebase.database();
+    firebaseAuth = firebase.auth();
+    firebaseAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+    firebaseAuth.onAuthStateChanged(onAuthStateChanged);
+    return true;
+  } catch (e) {
+    console.error('Firebase init error', e);
+    updateAuthStatus('Erreur init Firebase', 'error');
+    return false;
+  }
+}
+
+function updateAuthStatus(msg, state) {
+  const el = document.getElementById('authStatus');
+  if (el) el.textContent = msg;
+  const logoutBtn = document.getElementById('logoutBtn');
+  if (logoutBtn) logoutBtn.style.display = currentUser ? 'inline-block' : 'none';
+
+  // Indicateur visuel de synchro
+  const ind = document.getElementById('syncIndicator');
+  if (!ind) return;
+  const s = state || (currentUser ? 'online' : 'offline');
+  if (s === 'online') {
+    ind.textContent = '● Synchro active';
+    ind.style.background = '#3cb87a';
+    ind.style.color = '#fff';
+    ind.title = 'Connecté à Firebase — les statuts « vu » sont synchronisés';
+  } else if (s === 'connecting') {
+    ind.textContent = '○ Connexion…';
+    ind.style.background = '#e0a030';
+    ind.style.color = '#fff';
+    ind.title = 'Connexion à Firebase en cours';
+  } else if (s === 'error') {
+    ind.textContent = '⚠ Erreur sync';
+    ind.style.background = '#e07878';
+    ind.style.color = '#fff';
+    ind.title = 'Erreur de synchronisation Firebase';
+  } else {
+    ind.textContent = '○ Hors ligne';
+    ind.style.background = '#555';
+    ind.style.color = '#fff';
+    ind.title = 'Non connecté — statut local uniquement';
+  }
+}
+
+function onAuthStateChanged(user) {
+  currentUser = user;
+  if (seenListener) {
+    seenListener.off();
+    seenListener = null;
+  }
+  if (user) {
+    updateAuthStatus('Connecté : ' + user.email, 'online');
+    startSeenSync(user.uid);
+  } else {
+    updateAuthStatus('Non connecté — statut local uniquement', 'offline');
+  }
+}
+
+function startSeenSync(uid) {
+  const ref = firebaseDb.ref('users/' + uid + '/seen_ids');
+  seenListener = ref.on('value', (snap) => {
+    const cloud = snap.val() || {};
+    suppressPush = true;
+    // Merge: union (une fois vu, reste vu)
+    const local = getSeenIdsLocal();
+    let changed = false;
+    Object.keys(cloud).forEach(id => {
+      if (!local[id]) { local[id] = 1; changed = true; }
+    });
+    // Also push local ones that are missing in cloud (first sync)
+    Object.keys(local).forEach(id => {
+      if (!cloud[id]) changed = true;
+    });
+    if (changed) {
+      setSeenIdsLocal(local);
+      // Push the merged set back if we added local items
+      if (Object.keys(local).length > Object.keys(cloud).length) {
+        ref.set(local).catch(console.warn);
+      }
+    } else {
+      setSeenIdsLocal(cloud);
+    }
+    suppressPush = false;
+    if (allVideos.length) {
+      renderFeed();
+      updateBadges();
+    }
+  }, (err) => {
+    console.warn('Seen listener error', err);
+    updateAuthStatus('Erreur sync : ' + (err.message || err.code), 'error');
+  });
+}
+
+function pushSeenToCloud() {
+  if (!currentUser || suppressPush || !firebaseDb) return;
+  const ref = firebaseDb.ref('users/' + currentUser.uid + '/seen_ids');
+  const data = getSeenIdsLocal();
+  ref.set(data).catch(err => console.warn('Push seen error', err));
+}
+
+function getSeenIdsLocal() {
   try { return JSON.parse(localStorage.getItem('yt_seen_ids') || '{}'); } catch(e) { return {}; }
 }
-function setSeenIds(obj) {
+function setSeenIdsLocal(obj) {
   try { localStorage.setItem('yt_seen_ids', JSON.stringify(obj)); } catch(e) {}
+}
+
+async function doLogin() {
+  const email = document.getElementById('authEmail').value.trim();
+  const password = document.getElementById('authPassword').value;
+  if (!email || !password) { showInfo('Email et mot de passe requis.'); return; }
+  try {
+    updateAuthStatus('Connexion…', 'connecting');
+    await firebaseAuth.signInWithEmailAndPassword(email, password);
+  } catch (err) {
+    if (err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
+      try {
+        updateAuthStatus('Création du compte…', 'connecting');
+        await firebaseAuth.createUserWithEmailAndPassword(email, password);
+      } catch (createErr) {
+        updateAuthStatus('Erreur : ' + createErr.message, 'error');
+        showInfo('❌ ' + createErr.message);
+        return;
+      }
+    } else {
+      updateAuthStatus('Erreur : ' + err.message, 'error');
+      showInfo('❌ ' + err.message);
+      return;
+    }
+  }
+  document.getElementById('authPassword').value = '';
+}
+
+function doLogout() {
+  firebaseAuth.signOut().then(() => {
+    updateAuthStatus('Déconnecté', 'offline');
+  }).catch(err => console.warn(err));
+}
+
+
+function getSeenIds() {
+  return getSeenIdsLocal();
+}
+function setSeenIds(obj) {
+  setSeenIdsLocal(obj);
+  pushSeenToCloud();
 }
 function isSeen(videoId) { return !!getSeenIds()[videoId]; }
 function toggleSeen(videoId) {
@@ -361,6 +546,7 @@ function renderChips() {
 }
 function removeShortcut(i) {
   var list = loadShortcuts(); list.splice(i, 1); saveShortcuts(list); renderChips();
+renderChips();
 }
 function saveShortcut() {
   if (!previewChannelId) return;
@@ -368,6 +554,7 @@ function saveShortcut() {
   if (list.some(function(s){ return s.id === previewChannelId; })) { showInfo('Déjà dans les raccourcis.'); return; }
   list.push({ id: previewChannelId, name: '📺 ' + previewChannelName });
   saveShortcuts(list); renderChips();
+renderChips();
   var btn = document.getElementById('saveBtn');
   btn.textContent = '✓ Ajouté !';
   btn.style.display = 'inline-flex';
@@ -810,6 +997,7 @@ function showIoMsg(msg, type) {
 }
 
 // ── Init ───────────────────────────────────────────────────────────────────
+initFirebase();
 renderChips();
 </script>
 </body>
