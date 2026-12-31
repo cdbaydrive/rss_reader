@@ -23,8 +23,11 @@
   .container { max-width: 800px; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
 
   /* Header */
-  .app-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem; }
-  .app-left { display: flex; align-items: center; gap: 12px; }
+  .app-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 10px; }
+  .app-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 auto; }
+  .app-title { font-size: 17px; font-weight: 700; letter-spacing: -0.3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #syncIndicator { flex-shrink: 0; }
+  .header-btn { flex-shrink: 0; }
   .logo { width: 36px; height: 36px; background: var(--accent); border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .logo svg { width: 18px; height: 18px; fill: white; }
   .app-title { font-size: 17px; font-weight: 700; letter-spacing: -0.3px; }
@@ -136,6 +139,13 @@
   .progress-bar { height: 3px; background: var(--surface2); border-radius: 2px; margin-bottom: 1rem; overflow: hidden; }
   .progress-fill { height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.3s; }
   .empty-state { text-align: center; padding: 2rem; color: var(--muted); font-size: 13px; }
+
+  @media (max-width: 520px) {
+    .app-header { flex-wrap: wrap; }
+    .app-left { width: 100%; }
+    .app-title { font-size: 16px; }
+    .header-btn { margin-left: auto; }
+  }
 </style>
 
   <!-- Firebase SDK -->
@@ -153,7 +163,7 @@
         <svg viewBox="0 0 24 24"><path d="M23.5 6.19a3.02 3.02 0 00-2.12-2.12C19.54 3.5 12 3.5 12 3.5s-7.54 0-9.38.57A3.02 3.02 0 00.5 6.19C0 8.04 0 12 0 12s0 3.96.5 5.81a3.02 3.02 0 002.12 2.12C4.46 20.5 12 20.5 12 20.5s7.54 0 9.38-.57a3.02 3.02 0 002.12-2.12C24 15.96 24 12 24 12s0-3.96-.5-5.81zM9.75 15.5v-7l6.5 3.5-6.5 3.5z"/></svg>
       </div>
       <div>
-        <div class="app-title" style="display:flex; align-items:center; gap:8px;">
+        <div class="app-title">
           YouTube RSS Reader
           <span id="syncIndicator" title="État de la synchronisation Firebase" style="font-size:11px; padding:2px 8px; border-radius:10px; background:#555; color:#fff; font-weight:500; white-space:nowrap;">Hors ligne</span>
         </div>
@@ -194,14 +204,14 @@
       <hr class="divider">
       <div class="quick-title">Synchronisation Firebase (vu / non vu)</div>
       <div id="authStatus" style="font-size:12px; margin-bottom:4px; color:var(--hint);">Non connecté</div>
-      <div style="font-size:11px; color:var(--hint); margin-bottom:8px;">Ouvre les Paramètres, entre email + mot de passe, puis clique sur « Se connecter ».</div>
+      <div id="authHelp" style="font-size:11px; color:var(--hint); margin-bottom:8px;">Ouvre les Paramètres, entre email + mot de passe, puis clique sur « Se connecter ».</div>
       <div id="authForm" class="field">
         <label>Email</label>
         <input type="email" id="authEmail" class="full" placeholder="ton@email.com" />
         <label style="margin-top:8px">Mot de passe</label>
         <input type="password" id="authPassword" class="full" placeholder="••••••••" />
         <div class="btn-row" style="margin-top:8px;">
-          <button class="btn-primary" type="button" onclick="doLogin()" style="font-weight:600; padding:8px 16px;">Se connecter</button>
+          <button id="loginBtn" class="btn-primary" type="button" onclick="doLogin()" style="font-weight:600; padding:8px 16px;">Se connecter</button>
           <button class="btn-ghost" id="logoutBtn" onclick="doLogout()" style="display:none;">Se déconnecter</button>
         </div>
         <div class="hint-text">Les statuts "vu" seront synchronisés en temps réel entre tous tes appareils connectés avec le même compte.</div>
@@ -340,7 +350,19 @@ function updateAuthStatus(msg, state) {
   const el = document.getElementById('authStatus');
   if (el) el.textContent = msg;
   const logoutBtn = document.getElementById('logoutBtn');
+  const loginBtn = document.getElementById('loginBtn');
+  const emailField = document.getElementById('authEmail');
+  const passField = document.getElementById('authPassword');
   if (logoutBtn) logoutBtn.style.display = currentUser ? 'inline-block' : 'none';
+  if (loginBtn) loginBtn.style.display = currentUser ? 'none' : 'inline-block';
+  if (emailField) emailField.style.display = currentUser ? 'none' : 'block';
+  if (passField) passField.style.display = currentUser ? 'none' : 'block';
+  const help = document.getElementById('authHelp');
+  if (help) help.style.display = currentUser ? 'none' : 'block';
+  // Hide the labels (previous siblings)
+  if (emailField && emailField.previousElementSibling) emailField.previousElementSibling.style.display = currentUser ? 'none' : 'block';
+  if (passField && passField.previousElementSibling) passField.previousElementSibling.style.display = currentUser ? 'none' : 'block';
+  // Also hide labels roughly by parent if needed — simple approach above is enough
 
   // Indicateur visuel de synchro
   const ind = document.getElementById('syncIndicator');
