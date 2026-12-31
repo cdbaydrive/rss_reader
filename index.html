@@ -23,9 +23,9 @@
   .container { max-width: 800px; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
 
   /* Header */
-  .app-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 10px; }
+  .app-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem; gap: 10px; flex-wrap: nowrap; }
   .app-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 auto; }
-  .app-title { font-size: 17px; font-weight: 700; letter-spacing: -0.3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .app-title { font-size: 17px; font-weight: 700; letter-spacing: -0.3px; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
   #syncIndicator { flex-shrink: 0; }
   .header-btn { flex-shrink: 0; }
   .logo { width: 36px; height: 36px; background: var(--accent); border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -140,11 +140,9 @@
   .progress-fill { height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.3s; }
   .empty-state { text-align: center; padding: 2rem; color: var(--muted); font-size: 13px; }
 
-  @media (max-width: 520px) {
-    .app-header { flex-wrap: wrap; }
-    .app-left { width: 100%; }
-    .app-title { font-size: 16px; }
-    .header-btn { margin-left: auto; }
+  @media (max-width: 420px) {
+    .app-title { font-size: 15px; }
+    .logo { width: 32px; height: 32px; }
   }
 </style>
 
